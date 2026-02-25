@@ -1,0 +1,25 @@
+# Core Framework
+fastapi>=0.109.0
+uvicorn[standard]>=0.27.0
+
+# Pydantic & Settings
+pydantic>=2.6.0
+pydantic-settings>=2.1.0
+
+# LangGraph & LangChain
+langgraph>=0.0.26
+langchain>=0.1.0
+langchain-core>=0.1.0
+
+# Financial Data
+yfinance>=0.2.36
+numpy>=1.24.0
+
+# Abacus AI SDK (for Claude 3.5 Sonnet)
+abacusai>=1.0.0
+
+# HTTP Client
+httpx>=0.26.0
+
+# Development
+python-dotenv>=1.0.0
