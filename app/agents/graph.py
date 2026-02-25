@@ -4,6 +4,7 @@ This module implements a state graph that manages the flow of stock analysis,
 from receiving user queries to generating comprehensive recommendations.
 """
 
+import json
 import re
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -13,6 +14,7 @@ import abacusai
 from langgraph.graph import END, StateGraph
 from langgraph.graph.message import add_messages
 
+from app.core.config import get_settings
 from app.core.logging import get_logger
 from app.schemas.responses import (
     AnalysisResult,
@@ -28,6 +30,12 @@ from app.tools.finance import (
 )
 
 logger = get_logger("agent")
+
+
+def _make_abacus_client() -> abacusai.ApiClient:
+    """Create Abacus API client using ABACUS_API_KEY from settings when set."""
+    key = get_settings().abacus_api_key
+    return abacusai.ApiClient(api_key=key) if key else abacusai.ApiClient()
 
 
 class AgentState(TypedDict):
@@ -67,7 +75,7 @@ class WealthAnalysisAgent:
         graph: Compiled state graph.
     """
 
-    client: abacusai.ApiClient = field(default_factory=abacusai.ApiClient)
+    client: abacusai.ApiClient = field(default_factory=_make_abacus_client)
     graph: StateGraph = field(init=False)
 
     def __post_init__(self) -> None:
@@ -228,8 +236,6 @@ Be specific with numbers and provide actionable insights."""
                 system_message="You are a professional financial analyst. Respond only with valid JSON.",
                 llm_name="CLAUDE_V3_5_SONNET",
             )
-
-            import json
 
             response_text = response.content
             if response_text.startswith("```"):

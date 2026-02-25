@@ -46,6 +46,9 @@ class Settings(BaseSettings):
     yfinance_cache_ttl: int = Field(default=300, ge=60, le=3600)
     max_history_days: int = Field(default=365, ge=30, le=730)
 
+    # Abacus.AI (LLM) - set for local/dev; get key from https://abacus.ai/app profile → API Keys
+    abacus_api_key: str | None = Field(default=None, description="Abacus.AI API key for LLM analysis")
+
 
 @lru_cache
 def get_settings() -> Settings:

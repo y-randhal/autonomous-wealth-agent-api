@@ -115,6 +115,12 @@ Once running, access the interactive documentation:
 - **ReDoc**: http://localhost:8000/redoc
 - **OpenAPI JSON**: http://localhost:8000/openapi.json
 
+### Example: Calling the API from Swagger UI
+
+You can try the **POST /analyze** endpoint directly from Swagger UI. The response includes live stock data, technical indicators (RSI, moving averages), an AI recommendation with confidence, and trend/risk analysis. Example response for AAPL:
+
+![Swagger UI example — POST /analyze response for AAPL (200 OK)](assets/swagger-example.png)
+
 ## API Endpoints
 
 ### POST /analyze
