@@ -49,6 +49,8 @@ class AgentState(TypedDict):
         analysis_result: Final analysis result.
         error: Error message if any step fails.
         current_step: Current processing step.
+        language: Optional language code for response (e.g. en, pt, es).
+        asset_type: 'stock' or 'fii' (Brazilian Real Estate Fund).
     """
 
     messages: Annotated[list[dict[str, Any]], add_messages]
@@ -58,6 +60,8 @@ class AgentState(TypedDict):
     analysis_result: AnalysisResult | None
     error: str | None
     current_step: str
+    language: str | None
+    asset_type: Literal["stock", "fii"]
 
 
 @dataclass
@@ -202,16 +206,32 @@ class WealthAnalysisAgent:
         stock_data = state["stock_data"]
         ticker = state["ticker"]
         user_query = state["user_query"]
+        language = state.get("language")
+        asset_type = state.get("asset_type") or "stock"
 
-        logger.info(f"Generating analysis for {ticker}")
+        logger.info(f"Generating analysis for {ticker} (asset_type={asset_type}, language={language})")
 
         formatted_data = finance_tool.format_for_agent(stock_data)
 
-        analysis_prompt = f"""You are an expert financial analyst. Analyze the following stock data and provide a comprehensive investment recommendation.
+        language_instruction = ""
+        if language:
+            language_instruction = f"\n\nIMPORTANT: Write the entire analysis (analysis_summary, trend_analysis, and any explanatory text) in the user's language. Use language code: {language} (e.g. 'en' = English, 'pt' or 'pt-BR' = Portuguese, 'es' = Spanish). All narrative fields in the JSON must be in that language."
+
+        fii_instruction = ""
+        if asset_type == "fii":
+            fii_instruction = """
+This asset is a Brazilian FII (Fundo Imobiliário - Real Estate Investment Fund). When analyzing:
+- Consider dividend yield and income focus; FIIs are often held for yield.
+- Mention P/VP (price to book value) if relevant; liquidity and trading volume matter for FIIs.
+- Keep standard technical indicators (RSI, MAs) but frame the recommendation in the context of income and real estate sector."""
+
+        analysis_prompt = f"""You are an expert financial analyst. Analyze the following {'FII (Brazilian Real Estate Fund)' if asset_type == 'fii' else 'stock'} data and provide a comprehensive investment recommendation.
 
 User Query: {user_query}
 
 {formatted_data}
+{fii_instruction}
+{language_instruction}
 
 Provide your analysis in the following JSON format (respond ONLY with valid JSON, no markdown):
 {{
@@ -227,6 +247,7 @@ Base your recommendation on:
 2. Price position vs moving averages
 3. Daily price movement and volume
 4. Overall technical signals
+{'- 5. For FIIs: yield, liquidity, and sector context.' if asset_type == 'fii' else ''}
 
 Be specific with numbers and provide actionable insights."""
 
@@ -359,12 +380,20 @@ Be specific with numbers and provide actionable insights."""
 
         return workflow.compile()
 
-    async def analyze(self, query: str, ticker: str | None = None) -> AgentState:
+    async def analyze(
+        self,
+        query: str,
+        ticker: str | None = None,
+        language: str | None = None,
+        asset_type: Literal["stock", "fii"] = "stock",
+    ) -> AgentState:
         """Run the analysis workflow.
 
         Args:
             query: User's natural language query.
             ticker: Optional explicit ticker symbol.
+            language: Optional language code for response (e.g. en, pt, es).
+            asset_type: 'stock' or 'fii' (Brazilian Real Estate Fund).
 
         Returns:
             Final agent state with analysis result or error.
@@ -377,6 +406,8 @@ Be specific with numbers and provide actionable insights."""
             "analysis_result": None,
             "error": None,
             "current_step": "start",
+            "language": language,
+            "asset_type": asset_type,
         }
 
         logger.info(f"Starting analysis workflow for query: {query[:50]}...")

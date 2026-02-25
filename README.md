@@ -10,8 +10,10 @@ An AI-powered autonomous financial analysis API that provides comprehensive stoc
 ## Features
 
 - **Real-time Stock Data**: Live market data via yfinance
+- **FIIs (Fundos Imobiliários)**: Analyze Brazilian Real Estate Investment Funds (use tickers like `HGLG11.SA`, `XPML11.SA` with `asset_type: "fii"`)
 - **Technical Analysis**: RSI, 50-day MA, 200-day MA with trend analysis
 - **AI-Powered Recommendations**: Claude 3.5 Sonnet for intelligent Buy/Hold/Sell decisions
+- **Response Language**: Optional `language` parameter so analysis is returned in the user's language (e.g. `en`, `pt`, `es`)
 - **LangGraph Orchestration**: State-managed workflow for reliable analysis pipelines
 - **Production-Ready**: Structured logging, error handling, and comprehensive documentation
 
@@ -125,15 +127,24 @@ You can try the **POST /analyze** endpoint directly from Swagger UI. The respons
 
 ### POST /analyze
 
-Analyze a stock with AI-powered recommendations.
+Analyze a stock or a Brazilian FII (Fundo Imobiliário) with AI-powered recommendations. You can request the response in a specific language.
 
 **Request:**
 ```json
 {
   "query": "Is it worth looking at AAPL now?",
-  "ticker": "AAPL"  // Optional - auto-extracted from query
+  "ticker": "AAPL",
+  "language": "pt",
+  "asset_type": "stock"
 }
 ```
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `query` | string | Yes | Natural language query about the stock or FII. |
+| `ticker` | string | No | Explicit ticker symbol. If omitted, extracted from the query. Use `.SA` for Brazilian assets (e.g. `PETR4.SA`, `HGLG11.SA`). |
+| `language` | string | No | Language code so the analysis is returned in that language (e.g. `en`, `pt`, `pt-BR`, `es`). |
+| `asset_type` | string | No | `"stock"` (default) or `"fii"`. Use `"fii"` for Brazilian Real Estate Funds (Fundos Imobiliários). |
 
 **Response:**
 ```json
@@ -170,6 +181,27 @@ Analyze a stock with AI-powered recommendations.
   }
 }
 ```
+
+#### FIIs (Fundos Imobiliários Brasileiros)
+
+To analyze Brazilian Real Estate Investment Funds:
+
+1. Use the B3 ticker with `.SA` suffix (e.g. `HGLG11.SA`, `XPML11.SA`).
+2. Set `"asset_type": "fii"` so the model considers FII-specific factors (yield, P/VP, liquidity).
+
+Example:
+```json
+{
+  "query": "Vale a pena comprar HGLG11?",
+  "ticker": "HGLG11.SA",
+  "language": "pt-BR",
+  "asset_type": "fii"
+}
+```
+
+#### Response language
+
+Set `language` to the desired language code (e.g. `en`, `pt`, `pt-BR`, `es`). The analysis summary, trend analysis, and risk explanation will be returned in that language.
 
 ### GET /health
 
@@ -252,10 +284,20 @@ The API provides structured error responses:
 ### Testing
 
 ```bash
-# Test with curl
+# Stock analysis (English)
 curl -X POST "http://localhost:8000/analyze" \
   -H "Content-Type: application/json" \
   -d '{"query": "Should I buy AAPL?"}'
+
+# Stock analysis in Portuguese
+curl -X POST "http://localhost:8000/analyze" \
+  -H "Content-Type: application/json" \
+  -d '{"query": "Vale a pena comprar PETR4?", "ticker": "PETR4.SA", "language": "pt"}'
+
+# FII analysis (Brazilian Real Estate Fund)
+curl -X POST "http://localhost:8000/analyze" \
+  -H "Content-Type: application/json" \
+  -d '{"query": "Analyze HGLG11", "ticker": "HGLG11.SA", "language": "pt-BR", "asset_type": "fii"}'
 
 # Health check
 curl "http://localhost:8000/health"
@@ -267,4 +309,4 @@ MIT License - See LICENSE file for details.
 
 ## Author
 
-Built with ❤️ using FastAPI, LangGraph, and Claude 3.5 Sonnet.
+Built by Yuri Randhal Rodrigues Braga using FastAPI, LangGraph, and Claude 3.5 Sonnet.

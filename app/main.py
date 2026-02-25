@@ -214,18 +214,18 @@ async def health_check() -> HealthResponse:
     tags=["Analysis"],
     summary="Analyze Stock",
     description="""
-Analyze a stock using AI-powered technical analysis.
+Analyze a stock or a Brazilian FII (Fundo Imobiliário) using AI-powered technical analysis.
 
-Send a natural language query about a stock and receive:
+Send a natural language query and optionally set **language** (e.g. en, pt, es) and **asset_type** (stock or fii). You receive:
 - Current price and daily movement
 - Technical indicators (RSI, Moving Averages)
 - AI-generated Buy/Hold/Sell recommendation
-- Detailed analysis summary and risk assessment
+- Detailed analysis summary and risk assessment (in the requested language when provided)
 
 **Examples:**
-- "Is it worth looking at AAPL now?"
-- "Analyze PETR4.SA stock performance"
-- "Should I buy MSFT?"
+- "Is it worth looking at AAPL now?" (use language: en)
+- "Analyze PETR4.SA" with language: pt
+- "Vale a pena comprar HGLG11?" with ticker: HGLG11.SA, asset_type: fii, language: pt-BR
     """,
     responses={
         200: {
@@ -263,6 +263,8 @@ async def analyze_stock(request: AnalyzeRequest) -> AnalyzeResponse:
     result = await wealth_agent.analyze(
         query=request.query,
         ticker=request.ticker,
+        language=request.language,
+        asset_type=request.asset_type,
     )
 
     if result.get("error"):
