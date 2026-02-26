@@ -98,6 +98,7 @@ class AnalyzeResponse(BaseModel):
         success: Whether the analysis was successful.
         timestamp: Response timestamp.
         query: Original user query.
+        display_currency: Currency used for amounts (e.g. USD, BRL, EUR).
         analysis: Complete analysis result.
     """
 
@@ -106,6 +107,10 @@ class AnalyzeResponse(BaseModel):
         default_factory=datetime.utcnow, description="Response timestamp"
     )
     query: str = Field(..., description="Original user query")
+    display_currency: str = Field(
+        default="USD",
+        description="Display currency for amounts (set from request or derived from language).",
+    )
     analysis: AnalysisResult = Field(..., description="Complete analysis result")
 
 

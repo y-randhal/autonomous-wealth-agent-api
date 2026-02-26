@@ -8,7 +8,7 @@ and validation.
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -40,8 +40,19 @@ class Settings(BaseSettings):
     )
     debug: bool = Field(default=False)
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = Field(
-        default="INFO"
+        default="INFO",
+        description="Logging level for the application.",
     )
+
+    @field_validator("debug", mode="before")
+    @classmethod
+    def parse_debug(cls, v: object) -> bool:
+        if isinstance(v, bool):
+            return v
+        if isinstance(v, str):
+            return v.strip().lower() in ("true", "1", "yes", "on")
+        return False
+
     request_timeout: int = Field(default=30, ge=5, le=120)
     yfinance_cache_ttl: int = Field(default=300, ge=60, le=3600)
     max_history_days: int = Field(default=365, ge=30, le=730)

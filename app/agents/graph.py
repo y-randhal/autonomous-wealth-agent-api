@@ -38,6 +38,35 @@ def _make_abacus_client() -> abacusai.ApiClient:
     return abacusai.ApiClient(api_key=key) if key else abacusai.ApiClient()
 
 
+# Common crypto names/symbols to yfinance ticker (e.g. BTC-USD)
+CRYPTO_QUERY_TO_TICKER: dict[str, str] = {
+    "bitcoin": "BTC-USD",
+    "btc": "BTC-USD",
+    "ethereum": "ETH-USD",
+    "eth": "ETH-USD",
+    "solana": "SOL-USD",
+    "sol": "SOL-USD",
+    "xrp": "XRP-USD",
+    "ripple": "XRP-USD",
+    "cardano": "ADA-USD",
+    "ada": "ADA-USD",
+    "dogecoin": "DOGE-USD",
+    "doge": "DOGE-USD",
+    "avalanche": "AVAX-USD",
+    "avax": "AVAX-USD",
+    "polkadot": "DOT-USD",
+    "dot": "DOT-USD",
+    "chainlink": "LINK-USD",
+    "link": "LINK-USD",
+    "litecoin": "LTC-USD",
+    "ltc": "LTC-USD",
+    "bnb": "BNB-USD",
+    "binance coin": "BNB-USD",
+    "matic": "MATIC-USD",
+    "polygon": "MATIC-USD",
+}
+
+
 class AgentState(TypedDict):
     """State definition for the wealth analysis agent.
 
@@ -50,7 +79,8 @@ class AgentState(TypedDict):
         error: Error message if any step fails.
         current_step: Current processing step.
         language: Optional language code for response (e.g. en, pt, es).
-        asset_type: 'stock' or 'fii' (Brazilian Real Estate Fund).
+        currency: Display currency for amounts (e.g. USD, BRL, EUR).
+        asset_type: 'stock', 'fii', or 'crypto'.
     """
 
     messages: Annotated[list[dict[str, Any]], add_messages]
@@ -61,7 +91,8 @@ class AgentState(TypedDict):
     error: str | None
     current_step: str
     language: str | None
-    asset_type: Literal["stock", "fii"]
+    currency: str
+    asset_type: Literal["stock", "fii", "crypto"]
 
 
 @dataclass
@@ -86,15 +117,43 @@ class WealthAnalysisAgent:
         """Initialize and compile the state graph."""
         self.graph = self._build_graph()
 
-    def _extract_ticker_from_query(self, query: str) -> str | None:
-        """Extract ticker symbol from natural language query.
+    def _extract_crypto_from_query(self, query: str) -> str | None:
+        """Extract crypto ticker from natural language (e.g. 'bitcoin' -> BTC-USD).
 
         Args:
             query: User's natural language query.
 
         Returns:
+            yfinance-style crypto ticker (e.g. BTC-USD) or None.
+        """
+        q = query.lower().strip()
+        # Check for explicit XXX-USD or XXX-USDT
+        usd_match = re.search(r"\b([A-Za-z]{2,10})-USD\b", query, re.IGNORECASE)
+        if usd_match:
+            return usd_match.group(1).upper() + "-USD"
+        # Map common names/symbols
+        for name, ticker in CRYPTO_QUERY_TO_TICKER.items():
+            if re.search(rf"\b{re.escape(name)}\b", q):
+                return ticker
+        return None
+
+    def _extract_ticker_from_query(
+        self, query: str, asset_type: Literal["stock", "fii", "crypto"] = "stock"
+    ) -> str | None:
+        """Extract ticker symbol from natural language query.
+
+        Args:
+            query: User's natural language query.
+            asset_type: When 'crypto', also try crypto name/symbol mapping.
+
+        Returns:
             Extracted ticker symbol or None if not found.
         """
+        if asset_type == "crypto":
+            crypto = self._extract_crypto_from_query(query)
+            if crypto:
+                return crypto
+
         patterns = [
             r"\b([A-Z]{1,5}\.[A-Z]{1,3})\b",
             r"\b([A-Z]{2,5}[0-9]?(?:\.[A-Z]{2})?)\b",
@@ -123,6 +182,13 @@ class WealthAnalysisAgent:
 
         return None
 
+    def _normalize_crypto_ticker(self, ticker: str, currency: str = "USD") -> str:
+        """Ensure crypto ticker is in yfinance format with quote currency (e.g. BTC -> BTC-USD or BTC-BRL)."""
+        t = ticker.upper().strip()
+        base = t.split("-")[0] if "-" in t else t
+        quote = currency.upper()
+        return f"{base}-{quote}"
+
     async def _node_extract_ticker(self, state: AgentState) -> dict[str, Any]:
         """Node: Extract ticker symbol from user query.
 
@@ -133,18 +199,26 @@ class WealthAnalysisAgent:
             Updated state with extracted ticker.
         """
         logger.info("Extracting ticker from query")
+        asset_type = state.get("asset_type") or "stock"
 
         ticker = state.get("ticker")
         if not ticker:
-            ticker = self._extract_ticker_from_query(state["user_query"])
+            ticker = self._extract_ticker_from_query(
+                state["user_query"], asset_type=asset_type
+            )
 
         if not ticker:
+            hint = "e.g. AAPL, PETR4.SA, or for crypto: Bitcoin, BTC-USD"
             return {
-                "error": "Could not identify a stock ticker in your query. Please specify a ticker symbol (e.g., AAPL, PETR4.SA).",
+                "error": f"Could not identify a ticker in your query. Please specify a ticker ({hint}).",
                 "current_step": "error",
             }
 
-        logger.info(f"Extracted ticker: {ticker}")
+        if asset_type == "crypto":
+            currency = state.get("currency") or "USD"
+            ticker = self._normalize_crypto_ticker(ticker, currency)
+
+        logger.info(f"Extracted ticker: {ticker} (asset_type={asset_type})")
         return {
             "ticker": ticker,
             "current_step": "fetch_data",
@@ -207,15 +281,20 @@ class WealthAnalysisAgent:
         ticker = state["ticker"]
         user_query = state["user_query"]
         language = state.get("language")
+        currency = state.get("currency") or "USD"
         asset_type = state.get("asset_type") or "stock"
 
-        logger.info(f"Generating analysis for {ticker} (asset_type={asset_type}, language={language})")
+        logger.info(
+            f"Generating analysis for {ticker} (asset_type={asset_type}, language={language}, currency={currency})"
+        )
 
-        formatted_data = finance_tool.format_for_agent(stock_data)
+        formatted_data = finance_tool.format_for_agent(stock_data, display_currency=currency)
 
         language_instruction = ""
         if language:
             language_instruction = f"\n\nIMPORTANT: Write the entire analysis (analysis_summary, trend_analysis, and any explanatory text) in the user's language. Use language code: {language} (e.g. 'en' = English, 'pt' or 'pt-BR' = Portuguese, 'es' = Spanish). All narrative fields in the JSON must be in that language."
+
+        currency_instruction = f"\n\nWhen referring to monetary amounts in your analysis, use the user's display currency: {currency} (e.g. USD=$ or US$, BRL=R$, EUR=€, JPY=¥)."
 
         fii_instruction = ""
         if asset_type == "fii":
@@ -225,13 +304,30 @@ This asset is a Brazilian FII (Fundo Imobiliário - Real Estate Investment Fund)
 - Mention P/VP (price to book value) if relevant; liquidity and trading volume matter for FIIs.
 - Keep standard technical indicators (RSI, MAs) but frame the recommendation in the context of income and real estate sector."""
 
-        analysis_prompt = f"""You are an expert financial analyst. Analyze the following {'FII (Brazilian Real Estate Fund)' if asset_type == 'fii' else 'stock'} data and provide a comprehensive investment recommendation.
+        crypto_instruction = ""
+        if asset_type == "crypto":
+            crypto_instruction = """
+This asset is a cryptocurrency. When analyzing:
+- Consider volatility and 24/7 markets; technical levels can be more reactive.
+- Mention typical crypto risk (regulation, adoption, correlation to BTC) in risk_assessment.
+- Prices are in USD pairs; when mentioning amounts use the user's display currency context where relevant."""
+
+        asset_label = (
+            "FII (Brazilian Real Estate Fund)"
+            if asset_type == "fii"
+            else "cryptocurrency"
+            if asset_type == "crypto"
+            else "stock"
+        )
+        analysis_prompt = f"""You are an expert financial analyst. Analyze the following {asset_label} data and provide a comprehensive investment recommendation.
 
 User Query: {user_query}
 
 {formatted_data}
 {fii_instruction}
+{crypto_instruction}
 {language_instruction}
+{currency_instruction}
 
 Provide your analysis in the following JSON format (respond ONLY with valid JSON, no markdown):
 {{
@@ -248,6 +344,7 @@ Base your recommendation on:
 3. Daily price movement and volume
 4. Overall technical signals
 {'- 5. For FIIs: yield, liquidity, and sector context.' if asset_type == 'fii' else ''}
+{'- 5. For crypto: volatility and typical crypto risk factors.' if asset_type == 'crypto' else ''}
 
 Be specific with numbers and provide actionable insights."""
 
@@ -385,7 +482,8 @@ Be specific with numbers and provide actionable insights."""
         query: str,
         ticker: str | None = None,
         language: str | None = None,
-        asset_type: Literal["stock", "fii"] = "stock",
+        currency: str = "USD",
+        asset_type: Literal["stock", "fii", "crypto"] = "stock",
     ) -> AgentState:
         """Run the analysis workflow.
 
@@ -393,7 +491,8 @@ Be specific with numbers and provide actionable insights."""
             query: User's natural language query.
             ticker: Optional explicit ticker symbol.
             language: Optional language code for response (e.g. en, pt, es).
-            asset_type: 'stock' or 'fii' (Brazilian Real Estate Fund).
+            currency: Display currency for amounts (e.g. USD, BRL, EUR).
+            asset_type: 'stock', 'fii', or 'crypto'.
 
         Returns:
             Final agent state with analysis result or error.
@@ -407,6 +506,7 @@ Be specific with numbers and provide actionable insights."""
             "error": None,
             "current_step": "start",
             "language": language,
+            "currency": currency,
             "asset_type": asset_type,
         }
 

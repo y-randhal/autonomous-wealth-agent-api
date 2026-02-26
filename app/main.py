@@ -11,11 +11,12 @@ from typing import Any, AsyncGenerator
 from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.exceptions import RequestValidationError
 
 from app.agents.graph import wealth_agent
 from app.core.config import get_settings
 from app.core.logging import get_logger, setup_logging
-from app.schemas.requests import AnalyzeRequest
+from app.schemas.requests import AnalyzeRequest, get_display_currency
 from app.schemas.responses import (
     AnalyzeResponse,
     ErrorDetail,
@@ -79,6 +80,48 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+def _format_validation_message(errors: list[dict[str, Any]]) -> str:
+    """Turn FastAPI/Pydantic validation errors into one readable message."""
+    if not errors:
+        return "Request validation failed."
+    first = errors[0]
+    msg = (first.get("msg") or "").lower()
+    # JSON decode error = body is not valid JSON (wrong Content-Type or malformed)
+    if "json decode error" in msg or first.get("type") == "json_invalid":
+        return (
+            "Request body must be valid JSON. "
+            "Send Content-Type: application/json and a JSON object with at least a 'query' field, "
+            "e.g. {\"query\": \"Analyze AAPL\"}."
+        )
+    parts = []
+    for e in errors:
+        loc = e.get("loc", [])
+        loc = [x for x in loc if x != "body"]
+        where = ".".join(str(x) for x in loc) if loc else "request"
+        part_msg = e.get("msg", "Invalid value")
+        parts.append(f"{where}: {part_msg}")
+    return "Request validation failed — " + "; ".join(parts)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(
+    request: Request, exc: RequestValidationError
+) -> JSONResponse:
+    """Handle request validation errors (422) with a consistent error body."""
+    errors = exc.errors()
+    message = _format_validation_message(errors)
+    logger.warning(f"Validation error: {message}")
+    return JSONResponse(
+        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        content=ErrorResponse(
+            error=ErrorDetail(
+                code="VALIDATION_ERROR",
+                message=message,
+            )
+        ).model_dump(mode="json"),
+    )
 
 
 @app.exception_handler(InvalidTickerError)
@@ -216,21 +259,26 @@ async def health_check() -> HealthResponse:
     description="""
 Analyze a stock or a Brazilian FII (Fundo Imobiliário) using AI-powered technical analysis.
 
-Send a natural language query and optionally set **language** (e.g. en, pt, es) and **asset_type** (stock or fii). You receive:
-- Current price and daily movement
+Send a natural language query and optionally set **language** (e.g. en, pt, es), **currency** (e.g. USD, BRL, EUR), and **asset_type** (stock, fii, or crypto). Currency defaults from language when not set (en→USD, pt/pt-BR→BRL, es→EUR). You receive:
+- Current price and daily movement (formatted in display_currency)
 - Technical indicators (RSI, Moving Averages)
 - AI-generated Buy/Hold/Sell recommendation
 - Detailed analysis summary and risk assessment (in the requested language when provided)
 
 **Examples:**
-- "Is it worth looking at AAPL now?" (use language: en)
-- "Analyze PETR4.SA" with language: pt
+- "Is it worth looking at AAPL now?" (language: en, currency: USD)
+- "Analyze PETR4.SA" with language: pt, currency: BRL
 - "Vale a pena comprar HGLG11?" with ticker: HGLG11.SA, asset_type: fii, language: pt-BR
+- "Should I buy Bitcoin?" with asset_type: crypto, language: en (or "Analyze ETH-USD" for Ethereum)
     """,
     responses={
         200: {
             "description": "Successful analysis",
             "model": AnalyzeResponse,
+        },
+        422: {
+            "description": "Validation error (e.g. missing or invalid query, asset_type not in stock|fii|crypto)",
+            "model": ErrorResponse,
         },
         400: {
             "description": "Invalid ticker or bad request",
@@ -260,10 +308,13 @@ async def analyze_stock(request: AnalyzeRequest) -> AnalyzeResponse:
     """
     logger.info(f"Received analysis request: {request.query[:50]}...")
 
+    display_currency = get_display_currency(request.currency, request.language)
+
     result = await wealth_agent.analyze(
         query=request.query,
         ticker=request.ticker,
         language=request.language,
+        currency=display_currency,
         asset_type=request.asset_type,
     )
 
@@ -303,6 +354,7 @@ async def analyze_stock(request: AnalyzeRequest) -> AnalyzeResponse:
         success=True,
         timestamp=datetime.utcnow(),
         query=request.query,
+        display_currency=display_currency,
         analysis=analysis_result,
     )
 

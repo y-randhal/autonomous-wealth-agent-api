@@ -301,37 +301,47 @@ class FinanceTool:
                 f"Request timed out while fetching data for '{ticker}'"
             )
 
-    def format_for_agent(self, data: CompleteAnalysisData) -> str:
+    def format_for_agent(
+        self, data: CompleteAnalysisData, display_currency: str = "USD"
+    ) -> str:
         """Format analysis data as a structured string for the LLM agent.
 
         Args:
             data: Complete analysis data.
+            display_currency: Currency code for formatting amounts (e.g. USD, BRL, EUR).
 
         Returns:
             Formatted string representation for agent consumption.
         """
         stock = data.stock_data
         tech = data.technical_indicators
+        cur = display_currency.upper()
 
         volume_formatted = f"{stock.volume:,}" if stock.volume else "N/A"
         market_cap_formatted = (
-            f"${stock.market_cap:,.0f}" if stock.market_cap else "N/A"
+            _fmt_money(stock.market_cap, cur, decimals=0) if stock.market_cap else "N/A"
         )
-        day_high_str = f"${stock.day_high:.2f}" if stock.day_high else "N/A"
-        day_low_str = f"${stock.day_low:.2f}" if stock.day_low else "N/A"
+        day_high_str = _fmt_money(stock.day_high, cur) if stock.day_high else "N/A"
+        day_low_str = _fmt_money(stock.day_low, cur) if stock.day_low else "N/A"
         pe_ratio_str = f"{stock.pe_ratio:.2f}" if stock.pe_ratio else "N/A"
         rsi_str = f"{tech.rsi:.2f}" if tech.rsi else "N/A"
-        ma_50_str = f"${tech.ma_50:.2f}" if tech.ma_50 else "N/A"
-        ma_200_str = f"${tech.ma_200:.2f}" if tech.ma_200 else "N/A"
-        price_vs_ma_50_str = f"{tech.price_vs_ma_50:+.2f}%" if tech.price_vs_ma_50 is not None else "N/A"
-        price_vs_ma_200_str = f"{tech.price_vs_ma_200:+.2f}%" if tech.price_vs_ma_200 is not None else "N/A"
+        ma_50_str = _fmt_money(tech.ma_50, cur) if tech.ma_50 else "N/A"
+        ma_200_str = _fmt_money(tech.ma_200, cur) if tech.ma_200 else "N/A"
+        price_vs_ma_50_str = (
+            f"{tech.price_vs_ma_50:+.2f}%" if tech.price_vs_ma_50 is not None else "N/A"
+        )
+        price_vs_ma_200_str = (
+            f"{tech.price_vs_ma_200:+.2f}%"
+            if tech.price_vs_ma_200 is not None
+            else "N/A"
+        )
 
-        return f"""Stock Analysis Data for {stock.ticker}:
+        return f"""Stock Analysis Data for {stock.ticker} (amounts in {cur}):
 
 === PRICE DATA ===
-- Current Price: ${stock.current_price:.2f}
-- Previous Close: ${stock.previous_close:.2f}
-- Daily Change: ${stock.daily_change:.2f} ({stock.daily_change_percent:+.2f}%)
+- Current Price: {_fmt_money(stock.current_price, cur)}
+- Previous Close: {_fmt_money(stock.previous_close, cur)}
+- Daily Change: {_fmt_money(stock.daily_change, cur)} ({stock.daily_change_percent:+.2f}%)
 - Day High: {day_high_str}
 - Day Low: {day_low_str}
 - Volume: {volume_formatted}
@@ -353,6 +363,35 @@ class FinanceTool:
 - Golden Cross (50-day > 200-day MA): Bullish signal
 - Death Cross (50-day < 200-day MA): Bearish signal
 """
+
+
+# Display currency symbol for agent/output formatting (symbol, position: prefix/suffix)
+CURRENCY_SYMBOLS: dict[str, tuple[str, str]] = {
+    "USD": ("$", "prefix"),
+    "BRL": ("R$", "prefix"),
+    "EUR": ("€", "prefix"),
+    "GBP": ("£", "prefix"),
+    "JPY": ("¥", "prefix"),
+    "CNY": ("¥", "prefix"),
+    "KRW": ("₩", "prefix"),
+    "MXN": ("$", "prefix"),
+    "ARS": ("$", "prefix"),
+    "CAD": ("C$", "prefix"),
+    "CHF": ("CHF ", "prefix"),
+    "AUD": ("A$", "prefix"),
+}
+
+
+def _fmt_money(
+    amount: float, currency: str = "USD", decimals: int = 2
+) -> str:
+    """Format a monetary amount with the given currency symbol."""
+    sym, pos = CURRENCY_SYMBOLS.get(currency.upper(), ("$", "prefix"))
+    fmt = f"{{:,.{decimals}f}}"
+    s = fmt.format(amount)
+    if pos == "prefix":
+        return f"{sym}{s}"
+    return f"{s} {sym}"
 
 
 finance_tool = FinanceTool()
